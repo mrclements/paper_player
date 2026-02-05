@@ -1,0 +1,57 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: research_postgres
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: research_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - research_net
+
+  redis:
+    image: redis:7-alpine
+    container_name: research_redis
+    ports:
+      - "6379:6379"
+    networks:
+      - research_net
+
+  minio:
+    image: minio/minio
+    container_name: research_minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+    networks:
+      - research_net
+
+  grobid:
+    image: lfoppiano/grobid:0.8.0
+    container_name: research_grobid
+    ports:
+      - "8070:8070"
+    environment:
+      - GROBID_SERVICE_PARAMS=-Dgrobid.service.thread=2
+    networks:
+      - research_net
+
+networks:
+  research_net:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  minio_data:
