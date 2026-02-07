@@ -1,4 +1,4 @@
-import httpx
+﻿import httpx
 from typing import List, Dict, Optional
 
 class OpenAlexClient:
@@ -56,7 +56,7 @@ class OpenAlexClient:
             "title": work.get("display_name"),
             "authors": authors,
             "year": work.get("publication_year"),
-            "venue": work.get("primary_location", {}).get("source", {}).get("display_name"),
+            "venue": work.get("primary_location", {}).get("source", {}).get("display_name") if work.get("primary_location") and work.get("primary_location", {}).get("source") else None,
             "oa_url": oa_url,
             "abstract_text": abstract_text
         }

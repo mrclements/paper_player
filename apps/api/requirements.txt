@@ -16,7 +16,7 @@ redis==5.0.1
 celery==5.3.6
 openai==1.10.0
 gTTS==2.5.1
-edge-tts==6.1.9
+edge-tts>=6.1.9
 pytest==8.0.0
 pytest-asyncio==0.23.5
 

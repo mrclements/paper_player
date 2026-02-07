@@ -22,7 +22,11 @@ def ingest_paper(self, paper_id_str: str, pdf_url: str):
 
         # 1. Download PDF
         try:
-            response = httpx.get(pdf_url, follow_redirects=True, timeout=30.0)
+            # Add User-Agent to avoid 403s from some publishers
+            headers = {
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+            }
+            response = httpx.get(pdf_url, headers=headers, follow_redirects=True, timeout=30.0)
             response.raise_for_status()
             pdf_content = response.content
         except Exception as e:

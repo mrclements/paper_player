@@ -1,7 +1,8 @@
 version: '3.8'
 
 services:
-  postgres:
+  # Database
+  research_postgres:
     image: postgres:15-alpine
     container_name: research_postgres
     environment:
@@ -12,46 +13,126 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
-    networks:
-      - research_net
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U user -d research_db" ]
+      interval: 5s
+      timeout: 5s
+      retries: 5
 
-  redis:
+  # Queue & Cache
+  research_redis:
     image: redis:7-alpine
     container_name: research_redis
     ports:
       - "6379:6379"
-    networks:
-      - research_net
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 5s
+      timeout: 5s
+      retries: 5
 
-  minio:
+  # Object Storage (MinIO)
+  research_minio:
     image: minio/minio
     container_name: research_minio
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
     ports:
       - "9000:9000"
       - "9001:9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    command: server /data --console-address ":9001"
     volumes:
       - minio_data:/data
-    networks:
-      - research_net
+    healthcheck:
+      test: [ "CMD", "curl", "-f", "http://localhost:9000/minio/health/live" ]
+      interval: 30s
+      timeout: 20s
+      retries: 3
 
-  grobid:
+  # PDF Processing (GROBID)
+  research_grobid:
     image: lfoppiano/grobid:0.8.0
     container_name: research_grobid
     ports:
       - "8070:8070"
     environment:
-      - GROBID_SERVICE_PARAMS=-Dgrobid.service.thread=2
-    networks:
-      - research_net
+      - "GROBID_THREADS=2"
+    healthcheck:
+      test: [ "CMD", "curl", "-f", "http://localhost:8070/api/isalive" ]
+      interval: 10s
+      timeout: 10s
+      retries: 10
 
-networks:
-  research_net:
-    driver: bridge
+  # --- Application Services ---
+
+  # Internal API
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    container_name: research_api
+    ports:
+      - "8000:8000"
+    environment:
+      - POSTGRES_USER=user
+      - POSTGRES_PASSWORD=password
+      - POSTGRES_DB=research_db
+      - POSTGRES_HOST=research_postgres
+      - POSTGRES_PORT=5432
+      - REDIS_HOST=research_redis
+      - REDIS_PORT=6379
+    depends_on:
+      research_postgres:
+        condition: service_healthy
+      research_redis:
+        condition: service_healthy
+    volumes:
+      - ./apps/web/public/audio:/app/apps/web/public/audio # Shared audio volume
+
+  # Background Worker
+  worker:
+    build:
+      context: .
+      dockerfile: apps/worker/Dockerfile
+    container_name: research_worker
+    environment:
+      - POSTGRES_USER=user
+      - POSTGRES_PASSWORD=password
+      - POSTGRES_DB=research_db
+      - POSTGRES_HOST=research_postgres
+      - POSTGRES_PORT=5432
+      - REDIS_HOST=research_redis
+      - REDIS_PORT=6379
+      - GROBID_HOST=research_grobid
+      - GROBID_PORT=8070
+    depends_on:
+      api:
+        condition: service_started # Wait for code to be ready implies DB is ready
+      research_grobid:
+        condition: service_healthy
+    volumes:
+      - ./apps/web/public/audio:/app/apps/web/public/audio # Shared audio volume to write files
+
+  # Frontend Web
+  web:
+    build:
+      context: apps/web
+      dockerfile: Dockerfile
+    container_name: research_web
+    ports:
+      - "3000:3000"
+    environment:
+      - NEXT_PUBLIC_API_URL=http://localhost:8000
+    depends_on:
+      api:
+        condition: service_started
+    volumes:
+      - ./apps/web/public/audio:/app/public/audio # Mount audio files so Next.js can serve them
 
 volumes:
   postgres_data:
+  redis_data:
   minio_data:
