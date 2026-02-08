@@ -4,9 +4,23 @@ import { Play, Pause, SkipForward, SkipBack, X, Loader2 } from "lucide-react";
 import { useAudio } from "@/lib/audio-context";
 
 export function Player() {
-    const { isPlaying, isLoading, error, currentPaper, toggle } = useAudio();
+    const { isPlaying, isLoading, error, currentPaper, toggle, currentTime, duration, seek } = useAudio();
 
     if (!currentPaper) return null;
+
+    const formatTime = (seconds: number) => {
+        if (isNaN(seconds)) return "--:--";
+        const mins = Math.floor(seconds / 60);
+        const secs = Math.floor(seconds % 60);
+        return `${mins}:${secs.toString().padStart(2, "0")}`;
+    };
+
+    const progress = duration > 0 ? (currentTime / duration) * 100 : 0;
+
+    const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const time = parseFloat(e.target.value);
+        seek(time);
+    };
 
     return (
         <div className="fixed bottom-0 left-0 right-0 bg-slate-900 border-t border-slate-800 p-3 shadow-2xl z-50">
@@ -35,7 +49,10 @@ export function Player() {
 
                 {/* Controls */}
                 <div className="flex items-center gap-6">
-                    <button className="text-slate-500 hover:text-white transition transform active:scale-90">
+                    <button
+                        onClick={() => seek(Math.max(0, currentTime - 10))}
+                        className="text-slate-500 hover:text-white transition transform active:scale-90"
+                    >
                         <SkipBack size={22} fill="currentColor" />
                     </button>
 
@@ -53,19 +70,35 @@ export function Player() {
                         )}
                     </button>
 
-                    <button className="text-slate-500 hover:text-white transition transform active:scale-90">
+                    <button
+                        onClick={() => seek(Math.min(duration, currentTime + 10))}
+                        className="text-slate-500 hover:text-white transition transform active:scale-90"
+                    >
                         <SkipForward size={22} fill="currentColor" />
                     </button>
                 </div>
 
-                {/* Progress bar mock for MVP */}
-                <div className="hidden md:flex flex-1 ml-8 flex-col gap-1">
-                    <div className="h-1.5 bg-slate-800 rounded-full overflow-hidden">
-                        <div className={`h-full bg-gradient-to-r from-blue-600 to-indigo-400 ${isPlaying ? 'w-1/3' : 'w-0'} transition-all duration-1000`} />
+                {/* Progress bar */}
+                <div className="hidden md:flex flex-2 ml-8 flex-col gap-1 w-64">
+                    <div className="relative group flex items-center h-4">
+                        <input
+                            type="range"
+                            min="0"
+                            max={duration || 0}
+                            value={currentTime}
+                            onChange={handleSeek}
+                            className="absolute w-full h-1 bg-slate-800 rounded-full appearance-none cursor-pointer accent-blue-500 hover:accent-blue-400 transition-all opacity-0 group-hover:opacity-100 z-10"
+                        />
+                        <div className="absolute w-full h-1 bg-slate-800 rounded-full overflow-hidden pointer-events-none">
+                            <div
+                                className="h-full bg-gradient-to-r from-blue-600 to-indigo-400 transition-all"
+                                style={{ width: `${progress}%` }}
+                            />
+                        </div>
                     </div>
                     <div className="flex justify-between text-[10px] text-slate-500 mt-1">
-                        <span>0:00</span>
-                        <span>{isPlaying ? '2:45' : isLoading ? 'Loading...' : '--:--'}</span>
+                        <span>{formatTime(currentTime)}</span>
+                        <span>{isLoading ? 'Loading...' : formatTime(duration)}</span>
                     </div>
                 </div>
 
