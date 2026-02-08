@@ -105,28 +105,37 @@ def ingest_paper(self, paper_id_str: str, pdf_url: str):
                 pdf_file = io.BytesIO(pdf_content)
                 reader = PdfReader(pdf_file)
                 full_text = ""
-                for page in reader.pages:
-                    full_text += page.extract_text() + "\n\n"
-                
                 # Sanitize text: remove null bytes and other problematic characters
-                full_text = full_text.replace('\x00', '')  # Remove null bytes
+                full_text = full_text.replace('\x00', '')
+                
+                # Filter for speech-friendly characters: printable + common whitespace
+                # We specifically want to keep basic punctuation but remove control chars
                 full_text = ''.join(char for char in full_text if char.isprintable() or char in '\n\r\t')
                 
-                # Simple chunking for MVP fallback
-                # Split roughly every 4000 chars to respect TTS limits
-                chunks = [full_text[i:i+4000] for i in range(0, len(full_text), 4000)]
-                
+                # Refined chunking for edge-tts (recommended < 2500 chars for stability)
+                MAX_CHUNK = 2500
+                chunks = []
+                # Simple split by length for now, ideally split on sentences/paragraphs
+                for i in range(0, len(full_text), MAX_CHUNK):
+                    chunk = full_text[i:i+MAX_CHUNK].strip()
+                    if len(chunk) > 20: # Skip tiny fragments
+                        chunks.append(chunk)
+
                 for i, chunk in enumerate(chunks):
-                    if len(chunk.strip()) > 50:
-                        db.add(PaperSection(
-                            paper_id=paper.id,
-                            section_type=SectionType.BODY,
-                            content=chunk,
-                            order_index=order
-                        ))
-                        order += 1
+                    # Quality check: skip if chunk is mostly punctuation/non-alphanumeric (garbage extraction)
+                    alnum_count = sum(1 for c in chunk if c.isalnum())
+                    if alnum_count / len(chunk) < 0.2:
+                        continue
+
+                    db.add(PaperSection(
+                        paper_id=paper.id,
+                        section_type=SectionType.BODY,
+                        content=chunk,
+                        order_index=order
+                    ))
+                    order += 1
                         
-                print(f"Fallback extraction created {len(chunks)} sections")
+                print(f"Fallback extraction created {order} sections (including abstract)")
                 
             except Exception as pdf_err:
                 print(f"Fallback PDF extraction failed: {pdf_err}")
@@ -148,18 +157,21 @@ def ingest_paper(self, paper_id_str: str, pdf_url: str):
                 return
 
             for section in sections:
-                if section.content and len(section.content) > 10:
+                if section.content and len(section.content.strip()) > 10:
                     print(f"DEBUG: Generating audio for section {section.order_index} ({section.section_type})")
                     try:
-                        # Limit text length sent to TTS to avoid API limits/timeouts
-                        filename = await TTSService.generate_audio(section.content[:4000])
+                        # edge-tts is sensitive to math symbols and complex brackets
+                        # Basic cleanup for TTS flow
+                        speech_text = section.content.replace('(', ' ').replace(')', ' ').replace('[', ' ').replace(']', ' ')
+                        
+                        filename = await TTSService.generate_audio(speech_text)
                         section.audio_url = f"/audio/{filename}"
                         db.commit()
                         print(f"DEBUG: Audio generated and committed: {filename}")
                     except Exception as tts_err:
                         print(f"DEBUG: Audio generation failed for section {section.order_index}: {tts_err}")
+                        # Don't fail the whole task if one section fails
             
-
         asyncio.run(generate_audio_for_sections())
 
         print(f"DEBUG: Ingestion COMPLETE for {paper_id_str}")
