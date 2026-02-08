@@ -7,9 +7,12 @@ interface AudioContextType {
     isLoading: boolean;
     error: string | null;
     currentPaper: any | null;
+    currentTime: number;
+    duration: number;
     play: (paper: any) => void;
     pause: () => void;
     toggle: () => void;
+    seek: (time: number) => void;
 }
 
 const AudioContext = createContext<AudioContextType | undefined>(undefined);
@@ -19,6 +22,8 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [currentPaper, setCurrentPaper] = useState<any | null>(null);
+    const [currentTime, setCurrentTime] = useState(0);
+    const [duration, setDuration] = useState(0);
     const audioRef = useRef<HTMLAudioElement | null>(null);
 
     // Initialize audio element once
@@ -38,12 +43,24 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
             setError("Failed to load audio. Please try again later.");
         };
         const handleEnded = () => setIsPlaying(false);
+        const handleTimeUpdate = () => {
+            if (audioRef.current) {
+                setCurrentTime(audioRef.current.currentTime);
+            }
+        };
+        const handleDurationChange = () => {
+            if (audioRef.current) {
+                setDuration(audioRef.current.duration);
+            }
+        };
 
         audio.addEventListener("loadstart", handleLoadStart);
         audio.addEventListener("canplay", handleCanPlay);
         audio.addEventListener("waiting", handleWaiting);
         audio.addEventListener("error", handleError);
         audio.addEventListener("ended", handleEnded);
+        audio.addEventListener("timeupdate", handleTimeUpdate);
+        audio.addEventListener("durationchange", handleDurationChange);
 
         return () => {
             audio.removeEventListener("loadstart", handleLoadStart);
@@ -51,6 +68,8 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
             audio.removeEventListener("waiting", handleWaiting);
             audio.removeEventListener("error", handleError);
             audio.removeEventListener("ended", handleEnded);
+            audio.removeEventListener("timeupdate", handleTimeUpdate);
+            audio.removeEventListener("durationchange", handleDurationChange);
         };
     }, []);
 
@@ -83,8 +102,26 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
         else if (currentPaper) play(currentPaper);
     }
 
+    const seek = (time: number) => {
+        if (audioRef.current) {
+            audioRef.current.currentTime = time;
+            setCurrentTime(time);
+        }
+    }
+
     return (
-        <AudioContext.Provider value={{ isPlaying, isLoading, error, currentPaper, play, pause, toggle }}>
+        <AudioContext.Provider value={{
+            isPlaying,
+            isLoading,
+            error,
+            currentPaper,
+            currentTime,
+            duration,
+            play,
+            pause,
+            toggle,
+            seek
+        }}>
             {children}
         </AudioContext.Provider>
     );

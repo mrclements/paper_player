@@ -7,6 +7,8 @@ from apps.api.models import Paper, AvailabilityStatus
 from apps.api.services.openalex import OpenAlexClient
 from apps.worker.tasks import ingest_paper
 import uuid
+import os
+from pathlib import Path
 
 router = APIRouter()
 openalex = OpenAlexClient()
@@ -106,3 +108,35 @@ async def trigger_ingest(paper_id: uuid.UUID, db: Session = Depends(get_db)):
     task = ingest_paper.delay(str(paper.id), paper.oa_url)
     
     return {"status": "ingestion_started", "task_id": task.id}
+
+@router.delete("/{paper_id}/audio")
+async def delete_paper_audio(paper_id: uuid.UUID, db: Session = Depends(get_db)):
+    paper = db.query(Paper).filter(Paper.id == paper_id).first()
+    if not paper:
+        raise HTTPException(status_code=404, detail="Paper not found")
+    
+    # Base audio directory - match TTS service
+    audio_dir = Path(os.getcwd()) / "apps" / "web" / "public" / "audio"
+    
+    deleted_count = 0
+    for section in paper.sections:
+        if section.audio_url:
+            # audio_url is just the filename (e.g. "uuid.mp3") based on tts.py
+            file_path = audio_dir / section.audio_url
+            try:
+                if file_path.exists():
+                    os.remove(file_path)
+                    deleted_count += 1
+            except Exception as e:
+                print(f"Error deleting file {file_path}: {e}")
+            
+            # Clear from DB
+            section.audio_url = None
+    
+    db.commit()
+    
+    return {
+        "status": "success",
+        "message": f"Deleted {deleted_count} audio files and cleared database records.",
+        "paper_id": str(paper_id)
+    }
