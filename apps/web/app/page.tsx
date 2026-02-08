@@ -1,22 +1,17 @@
 "use client";
 
-import { PlayCircle, Clock, Search, Loader2, Sparkles } from "lucide-react";
 import { useAudio } from "@/lib/audio-context";
+import { useDownloads } from "@/lib/downloads-context";
 import { api, Paper } from "@/lib/api";
 import useSWR from "swr";
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { Download, Sparkles, Loader2, Search, Clock, PlayCircle } from "lucide-react";
 
 export default function Home() {
     const { play, currentPaper, isPlaying } = useAudio();
+    const { items: downloads, addDownload, markCompleted, markFailed } = useDownloads();
     const [query, setQuery] = useState("");
     const [searchTrigger, setSearchTrigger] = useState("");
-
-    // Feed (default) or Search
-    const { data: papers, error, isLoading, mutate } = useSWR<Paper[]>(
-        searchTrigger ? `/search/${searchTrigger}` : "/feed",
-        () => (searchTrigger ? api.search(searchTrigger) : api.getFeed()),
-        { refreshInterval: 2000 } // Poll every 2 seconds
-    );
 
     const [ingestingId, setIngestingId] = useState<string | null>(null);
 
@@ -25,25 +20,59 @@ export default function Home() {
         setSearchTrigger(query);
     };
 
+    // Re-fetch papers when searchTrigger changes
+    const { data: papers, error, isLoading, mutate } = useSWR<Paper[]>(
+        searchTrigger ? `/search/${searchTrigger}` : "/feed",
+        () => (searchTrigger ? api.search(searchTrigger) : api.getFeed()),
+        { refreshInterval: 2000 } // Poll every 2 seconds
+    );
+
+    // Sync download status with paper audio status
+    useEffect(() => {
+        if (!papers) return;
+        papers.forEach(paper => {
+            const download = downloads[paper.id];
+            if (download && download.status === 'downloading' && paper.has_audio) {
+                markCompleted(paper.id, paper.first_audio_url!);
+            }
+        });
+    }, [papers, downloads, markCompleted]);
+
     const handlePlayOrIngest = async (paper: Paper) => {
         if (paper.has_audio && paper.first_audio_url) {
-            // Play
             play({
                 ...paper,
-                audio_url: `http://localhost:3000${paper.first_audio_url}` // Proxy or direct served
+                audio_url: `${paper.first_audio_url}`
             });
         } else {
-            // Ingest
-            if (!paper.oa_url) {
-                alert("No PDF available for this paper (Closed Access).");
-                return;
-            }
+            handleDownload(paper);
+        }
+    };
+
+    const handleDownload = async (paper: Paper) => {
+        if (downloads[paper.id]) {
+            // Already in downloads, ignore or alert
+            return;
+        }
+
+        if (!paper.oa_url && !paper.has_audio) {
+            alert("No PDF available for this paper (Closed Access).");
+            return;
+        }
+
+        addDownload({
+            id: paper.id,
+            title: paper.title,
+            authors: paper.authors
+        });
+
+        if (!paper.has_audio) {
             setIngestingId(paper.id);
             try {
                 await api.ingest(paper.id);
-                alert("Ingestion started! Paper will update automatically when ready.");
-                mutate(); // Force instant recheck, though polling will also catch it
+                mutate();
             } catch (e) {
+                markFailed(paper.id);
                 alert("Failed to start ingestion");
             } finally {
                 setIngestingId(null);
@@ -111,24 +140,37 @@ export default function Home() {
                                 </div>
                             </div>
 
-                            <button
-                                onClick={() => handlePlayOrIngest(paper)}
-                                disabled={ingestingId === paper.id}
-                                className={`p-3 rounded-full text-white shadow-lg transition transform active:scale-95 ml-3 flex-shrink-0
-                    ${paper.has_audio
-                                        ? "bg-blue-600 hover:bg-blue-500"
-                                        : "bg-slate-700 hover:bg-slate-600"
-                                    }
-                `}
-                            >
-                                {ingestingId === paper.id ? (
-                                    <Loader2 size={24} className="animate-spin" />
-                                ) : paper.has_audio ? (
-                                    <PlayCircle size={24} fill="currentColor" className="text-white" />
-                                ) : (
-                                    <Sparkles size={24} className="text-yellow-400" />
-                                )}
-                            </button>
+                            <div className="flex items-center gap-2">
+                                <button
+                                    onClick={() => handleDownload(paper)}
+                                    disabled={!!downloads[paper.id] || ingestingId === paper.id}
+                                    className={`p-2 rounded-full transition-all ${downloads[paper.id]
+                                            ? "text-teal-400"
+                                            : "text-slate-400 hover:text-white hover:bg-slate-700"
+                                        }`}
+                                    title={downloads[paper.id] ? "Downloaded" : "Download"}
+                                >
+                                    <Download size={20} className={downloads[paper.id] ? "fill-current" : ""} />
+                                </button>
+                                <button
+                                    onClick={() => handlePlayOrIngest(paper)}
+                                    disabled={ingestingId === paper.id}
+                                    className={`p-3 rounded-full text-white shadow-lg transition transform active:scale-95 ml-1 flex-shrink-0
+                        ${paper.has_audio
+                                            ? "bg-blue-600 hover:bg-blue-500"
+                                            : "bg-slate-700 hover:bg-slate-600"
+                                        }
+                    `}
+                                >
+                                    {ingestingId === paper.id ? (
+                                        <Loader2 size={24} className="animate-spin" />
+                                    ) : paper.has_audio ? (
+                                        <PlayCircle size={24} fill="currentColor" className="text-white" />
+                                    ) : (
+                                        <Sparkles size={24} className="text-yellow-400" />
+                                    )}
+                                </button>
+                            </div>
                         </div>
                     ))}
 
