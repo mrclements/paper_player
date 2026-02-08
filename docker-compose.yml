@@ -112,7 +112,7 @@ services:
       api:
         condition: service_started # Wait for code to be ready implies DB is ready
       research_grobid:
-        condition: service_healthy
+        condition: service_started
     volumes:
       - ./apps/web/public/audio:/app/apps/web/public/audio # Shared audio volume to write files
 
